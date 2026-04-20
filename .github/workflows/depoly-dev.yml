@@ -1,0 +1,57 @@
+name: Deploy to DEV
+
+on:
+  push:
+  workflow_dispatch:
+    inputs:
+      database_override:
+        description: 'Enter DEV database name'
+        required: true
+        default: ''
+
+jobs:
+  deploy-dev:
+    name: Deploy DDL/DML → DEV
+    runs-on: ubuntu-latest
+    environment: dev
+
+    env:
+      SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}
+      SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_USER }}
+      SNOWFLAKE_PASSWORD: ${{ secrets.SNOWFLAKE_PASSWORD }}
+      SNOWFLAKE_ROLE: ${{ secrets.SNOWFLAKE_ROLE }}
+      SNOWFLAKE_WAREHOUSE: ${{ secrets.SNOWFLAKE_WAREHOUSE }}
+
+    steps:
+    
+      - name: Checkout repository 
+        uses: actions/checkout@v4
+
+      - name: Install SnowSQL
+        run: |
+          curl -O https://sfc-repo.snowflakecomputing.com/snowsql/bootstrap/1.2/linux_x86_64/snowsql-1.2.30-linux_x86_64.bash
+          bash snowsql-1.2.30-linux_x86_64.bash --nox11
+          
+      - name: Get branch name
+        run: echo "BRANCH=${GITHUB_REF#refs/heads/}" >> $GITHUB_ENV
+          
+      - name: Resolve target database
+        id: resolve-db
+        run: |
+         
+          if [ -n "${{ github.event.inputs.database_override }}" ]; then
+            echo "TARGET_DB=${{ github.event.inputs.database_override }}" >> $GITHUB_ENV
+          else
+            echo "DEV database name not specified"
+            gh run cancel ${{ github.run_id }}
+          fi
+          
+      - name: Setup Snowflake Private Key
+        run: |
+          echo "${{ secrets.SNOWFLAKE_PRIVATE_KEY }}" > /tmp/snowflake_key.p8
+          chmod 600 /tmp/snowflake_key.p8
+
+      - name: Execute DDL and DML
+        run: |
+          chmod +x scripts/execute_sql.sh
+          scripts/execute_sql.sh "$BRANCH" "$TARGET_DB" 
